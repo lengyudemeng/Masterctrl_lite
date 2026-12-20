@@ -1,6 +1,6 @@
 # MasterCTRL Lite· 龙影二代 LCD 轻量控制台
 
-基于开源项目 [KastanEr/atmos-lcd](https://github.com/KastanEr/atmos-lcd)（MIT License）二次开发的 **酷冷至尊 龙影二代 LCD（MasterLiquid Atmos II LCD，USB `2516:0222`）** 轻量级替代软件。
+基于开源项目 [KastanEr/atmos-lcd](https://github.com/KastanEr/atmos-lcd)（MIT License）二次开发的 **酷冷至尊 龙影二代 LCD（MasterLiquid Atmos II LCD）** 轻量级替代软件。
 
 单可执行文件、系统托盘静默常驻、无需后台服务与数据库，**已完全实现脱离官方 MasterCTRL 独立冷启控制**。
 
