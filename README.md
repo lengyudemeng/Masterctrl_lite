@@ -91,3 +91,4 @@ cargo build --release
 - 上游项目：[KastanEr/atmos-lcd](https://github.com/KastanEr/atmos-lcd)（协议文档见 [PROTOCOL.md](PROTOCOL.md)）
 - 开源字体：`ui/fonts/Pretendard-*.otf`（SIL Open Font License 1.1，见 `ui/fonts/LICENSE.txt`）
 - AMD 温度模块：`assets/pawnio/AMDFamily17.bin` 来自 [namazso/PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)
+- 协作开发：Google Gemini
