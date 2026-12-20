@@ -1,0 +1,2020 @@
+// MasterCTRL Light — 单页暗黑幻紫控制台（等宽对齐 + 统一编辑与图库离线卡片）
+
+import { ScrollView } from "std-widgets.slint";
+
+global Theme {
+    out property <color> ground: #111114;
+    out property <color> surface: #1b1b1e;
+    out property <color> elevated: #232328;
+    out property <color> track: #2f2f35;
+    out property <color> border: #2f2f36;
+    out property <color> border-strong: #45454e;
+    out property <color> text: #f4f4f6;
+    out property <color> secondary: #9a9aa4;
+    out property <color> muted: #6c6c75;
+    out property <color> accent: #9747ff;
+    out property <color> accent-deep: #8e2aa7;
+    out property <color> accent-bright: #ca4ae8;
+    out property <color> accent-soft: #2e1d42;
+    out property <color> cyan: #00efe4;
+    out property <color> success: #00c696;
+    out property <color> danger: #ff4545;
+
+    out property <length> margin: 16px;
+    out property <length> gap: 14px;
+    out property <length> pad: 14px;
+}
+
+export struct GalleryTile {
+    id: string,
+    name: string,
+    thumb: image,
+    badge: string,
+}
+
+export struct SlotTile {
+    thumb: image,
+    name: string,
+    filled: bool,
+    busy: bool,
+    phase: string,
+    progress: float,
+}
+
+component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+component Separator inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// Equal-width segmented control: preferred-width: 0px guarantees exact equal columns regardless of label length.
+component Segmented inherits Rectangle {
+    in property <[string]> items;
+    in property <int> current;
+    in property <length> item-height: 28px;
+    in property <length> font-size: 12px;
+    in property <bool> enabled: true;
+    callback activated(int);
+
+    height: self.item-height + 4px;
+    border-radius: 8px;
+    background: #141418;
+    border-width: 1px;
+    border-color: Theme.border;
+    opacity: self.enabled ? 1 : 0.4;
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for item[i] in root.items: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            border-radius: 6px;
+            background: i == root.current ? Theme.accent-soft : transparent;
+            border-width: i == root.current ? 1px : 0;
+            border-color: Theme.accent;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: item;
+                font-size: root.font-size;
+                font-weight: i == root.current ? 600 : 400;
+                color: i == root.current ? #ffffff : Theme.secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TouchArea {
+                enabled: root.enabled;
+                clicked => { root.activated(i); }
+            }
+        }
+    }
+}
+
+component DarkSlider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> enabled: true;
+    in property <color> fill-color: Theme.accent;
+    callback released();
+
+    height: 22px;
+    opacity: self.enabled ? 1 : 0.4;
+    property <float> fraction: Math.clamp((root.value - root.minimum) / Math.max(1, root.maximum - root.minimum), 0, 1);
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.track;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: (parent.width - 18px) * root.fraction + 9px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: root.fill-color;
+    }
+    Rectangle {
+        x: (parent.width - self.width) * root.fraction;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #f5f5f7;
+        border-width: 2px;
+        border-color: root.fill-color;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        function set-from(x: length) {
+            root.value = Math.round(root.minimum + Math.clamp((x - 9px) / Math.max(1px, root.width - 18px), 0, 1) * (root.maximum - root.minimum));
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                self.set-from(self.mouse-x);
+            } else if event.kind == PointerEventKind.up {
+                root.released();
+            }
+        }
+        moved => {
+            if self.pressed {
+                self.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
+component DarkToggle inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+
+    width: 38px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? Theme.accent : Theme.track;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent-bright : Theme.border-strong;
+    animate background { duration: 140ms; }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+        animate x { duration: 140ms; easing: ease-out; }
+    }
+    TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+component PresetButton inherits Rectangle {
+    in property <string> title;
+    in property <color> badge-color;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 40px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent-soft : touch.has-hover ? #25252c : Theme.elevated;
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 5px;
+                height: 18px;
+                border-radius: 2.5px;
+                background: root.badge-color;
+            }
+        }
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? #ffffff : Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ChipToggle inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 30px;
+    border-radius: 7px;
+    background: root.checked ? Theme.accent-soft : Theme.elevated;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 5px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.checked ? Theme.cyan : Theme.muted;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: root.checked ? 600 : 400;
+            color: root.checked ? #ffffff : Theme.secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+component SwatchButton inherits Rectangle {
+    in property <string> label;
+    in property <color> dot-color;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 30px;
+    border-radius: 7px;
+    background: root.selected ? Theme.accent-soft : Theme.elevated;
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: root.dot-color;
+                border-width: 1px;
+                border-color: #ffffff40;
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: root.selected ? 600 : 400;
+            color: root.selected ? #ffffff : Theme.secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> highlight: true;
+    callback clicked();
+
+    height: 28px;
+    width: label.preferred-width + 22px;
+    border-radius: 7px;
+    background: root.highlight
+        ? (touch.pressed ? Theme.accent-deep : touch.has-hover ? #a85cff : Theme.accent)
+        : (touch.pressed ? #3b2454 : touch.has-hover ? #36284a : #2a2436);
+    border-width: root.highlight ? 0 : 1px;
+    border-color: Theme.border-strong;
+    label := Text {
+        text: root.text;
+        color: root.highlight ? #ffffff : Theme.secondary;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component SecondaryButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    height: 28px;
+    width: label.preferred-width + 20px;
+    border-radius: 7px;
+    background: touch.pressed ? #3b2454 : touch.has-hover ? #2e1d42 : Theme.elevated;
+    border-width: 1px;
+    border-color: Theme.accent;
+    label := Text {
+        text: root.text;
+        color: #e4ccff;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component SubtleButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    height: 28px;
+    width: label.preferred-width + 18px;
+    border-radius: 7px;
+    background: touch.pressed ? Theme.track : touch.has-hover ? #34343c : Theme.elevated;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 12px;
+        font-weight: 500;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ToolActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 28px;
+    border-radius: 7px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.accent
+        ? (touch.pressed ? Theme.accent-deep : touch.has-hover ? #a85cff : Theme.accent)
+        : (touch.pressed ? Theme.track : touch.has-hover ? #30303a : Theme.elevated);
+    border-width: root.accent ? 0 : 1px;
+    border-color: Theme.border-strong;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.accent ? #ffffff : Theme.text;
+        font-size: 11px;
+        font-weight: root.accent ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component BgCell inherits Rectangle {
+    in property <color> swatch;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 22px;
+    border-radius: 5px;
+    background: root.swatch;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.cyan : #ffffff38;
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component StatusBadge inherits Rectangle {
+    in property <int> kind;
+    in property <string> text;
+
+    property <color> dot: root.kind == 0 ? Theme.success : root.kind == 2 ? Theme.accent-bright : root.kind == 3 ? Theme.danger : Theme.secondary;
+    height: 28px;
+    width: row.preferred-width;
+    border-radius: 7px;
+    background: root.kind == 0 ? #112d25 : root.kind == 2 ? #2b1a3d : root.kind == 3 ? #34171a : Theme.elevated;
+    border-width: 1px;
+    border-color: root.kind == 0 ? #00c69655 : root.kind == 2 ? #9747ff66 : root.kind == 3 ? #ff454566 : Theme.border;
+    row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: root.dot;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.kind == 0 ? #6ef5cf : root.kind == 3 ? #ff8f8f : Theme.text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component RotateButton inherits Rectangle {
+    in property <bool> clockwise;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.pressed ? Theme.accent-soft : touch.has-hover ? #303038 : Theme.elevated;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.accent : Theme.border-strong;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 15px;
+        height: 15px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.clockwise
+            ? "M21 12 A9 9 0 1 1 12 3 C14.5 3 16.9 4 18.7 5.7 L21 8 M21 3 V8 H16"
+            : "M3 12 A9 9 0 1 0 12 3 C9.5 3 7.1 4 5.3 5.7 L3 8 M3 3 V8 H8";
+        stroke: Theme.text;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component RemoveButton inherits Rectangle {
+    in property <bool> shown;
+    callback clicked();
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    opacity: self.shown || touch.has-hover ? 1 : 0;
+    background: touch.has-hover ? Theme.danger : #000000aa;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M3 6 H21 M8 6 V4 Q8 3 9 3 H15 Q16 3 16 4 V6 M5.5 6 L6.5 20 Q6.6 21 7.6 21 H16.4 Q17.4 21 17.5 20 L18.5 6 M10 10.5 V16.5 M14 10.5 V16.5";
+        stroke: white;
+        stroke-width: 1.6px;
+        fill: transparent;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <GalleryTile> tile;
+    in property <bool> selected;
+    in property <bool> draggable;
+    callback clicked();
+    callback delete();
+    callback drag-start();
+    callback drag-move(length, length);
+    callback drag-end();
+
+    property <bool> dragging;
+
+    area := TouchArea {
+        clicked => { if !root.dragging { root.clicked(); } }
+        moved => {
+            if self.pressed && root.draggable {
+                if !root.dragging && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+                    root.dragging = true;
+                    root.drag-start();
+                }
+                if root.dragging {
+                    root.drag-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.dragging = false;
+            } else if event.kind == PointerEventKind.up && root.dragging {
+                root.drag-end();
+            }
+        }
+    }
+    if root.selected: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.width + 6px;
+        border-radius: 13px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        source: root.tile.thumb;
+        image-fit: cover;
+    }
+    if root.tile.badge != "": Rectangle {
+        x: root.width - self.width - 5px;
+        y: root.width - self.height - 5px;
+        width: badge.preferred-width + 10px;
+        height: 16px;
+        border-radius: 8px;
+        background: #000000b5;
+        badge := Text {
+            text: root.tile.badge;
+            color: #ffffff;
+            font-size: 9px;
+            font-weight: 600;
+        }
+    }
+    Text {
+        x: 0;
+        y: root.width + 4px;
+        width: root.width;
+        text: root.tile.name;
+        font-size: 11px;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? #d6b6ff : Theme.secondary;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    RemoveButton {
+        x: root.width - self.width - 5px;
+        y: 5px;
+        shown: area.has-hover;
+        clicked => { root.delete(); }
+    }
+}
+
+component Slot inherits Rectangle {
+    in property <SlotTile> slot;
+    in property <int> index;
+    in property <bool> drop-target;
+    callback clear();
+    callback hover(bool);
+
+    changed drop-target => { root.hover(self.drop-target); }
+
+    border-radius: 10px;
+    background: #141418;
+    border-width: root.drop-target ? 2px : 1px;
+    border-color: root.drop-target ? Theme.accent : Theme.border;
+
+    area := TouchArea { }
+    if root.slot.filled && root.slot.name != "": Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.slot.thumb;
+        image-fit: cover;
+    }
+    if root.slot.filled && root.slot.name == "": Text {
+        width: parent.width;
+        height: parent.height;
+        text: "内置素材";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 11px;
+        color: Theme.secondary;
+    }
+    if !root.slot.filled: Text {
+        width: parent.width;
+        height: parent.height;
+        text: "+";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 20px;
+        color: root.drop-target ? Theme.accent-bright : Theme.muted;
+    }
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 17px;
+        height: 17px;
+        border-radius: 8.5px;
+        background: #000000a8;
+        Text {
+            text: root.index + 1;
+            color: white;
+            font-size: 10px;
+            font-weight: 600;
+        }
+    }
+    if root.slot.busy: Rectangle {
+        border-radius: parent.border-radius;
+        background: #000000c4;
+        Text {
+            y: parent.height / 2 - 15px;
+            width: parent.width;
+            text: root.slot.phase + "\n" + Math.round(root.slot.progress * 100) + "%";
+            horizontal-alignment: center;
+            color: white;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        Rectangle {
+            x: 8px;
+            y: parent.height - 12px;
+            width: parent.width - 16px;
+            height: 4px;
+            border-radius: 2px;
+            background: #ffffff30;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.slot.progress;
+                height: parent.height;
+                border-radius: 2px;
+                background: Theme.accent-bright;
+            }
+        }
+    }
+    if root.slot.filled && !root.slot.busy: RemoveButton {
+        x: parent.width - self.width - 5px;
+        y: 5px;
+        shown: area.has-hover;
+        clicked => { root.clear(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "MasterCTRL Light · 龙影二代 LCD";
+    icon: @image-url("icon.png");
+    default-font-family: "Microsoft YaHei UI";
+    background: Theme.ground;
+    width: 1040px;
+    height: 676px;
+
+    in property <image> preview;
+    in property <image> preview-shadow;
+    in property <int> status-kind: 1;
+    in property <string> status: "寻找冷头中";
+    in property <string> notice;
+    in property <bool> has-changes: false;
+    in property <bool> cpu-temp-needs-admin: false;
+
+    in-out property <int> screen-index;
+    in-out property <float> brightness;
+    in-out property <int> rotation-index: 6;
+    in property <bool> offline;
+    in property <bool> display-in-sleep;
+    in property <bool> autostart;
+
+    // 0: 监控表盘, 1: 像素表盘, 2: 数字时钟, 3: 图库媒体, 4: 定时轮播（离线模式自动切至图库媒体便于管理 5 槽）
+    property <int> play-mode: root.offline ? 3 : root.carousel-enabled ? 4 : root.screen-index;
+
+    in-out property <int> layout-style;
+    in-out property <int> theme-index;
+    in-out property <int> slot1-metric: 1;
+    in-out property <int> slot2-metric: 2;
+    in-out property <bool> show-cpu-temp: false;
+    in-out property <bool> show-cpu: true;
+    in-out property <bool> show-gpu-temp: true;
+    in-out property <bool> show-gpu-load: false;
+    in-out property <bool> show-mem: true;
+    in-out property <bool> show-clock: true;
+    in-out property <float> warn-temp: 80;
+    in-out property <string> custom-text;
+
+    in-out property <int> pixel-style: 0;
+    in-out property <int> pixel-dot-shape: 0;
+    in-out property <int> pixel-color-index: 0;
+    in-out property <int> pixel-icon: 0;
+    in-out property <bool> pixel-show-grid: true;
+    in-out property <int> pixel-art-color-mode: 0;
+    in-out property <int> pixel-art-speed: 1;
+    in-out property <int> pixel-art-hud: 0;
+
+    // 自定义像素状态（导入 GIF/图片 + 导出预设 + 背景调色盘 + 可拖动 CPU/GPU 模块）
+    in-out property <int> pixel-grid-index: 1; // 0: 16x16, 1: 32x32, 2: 64x64
+    in property <string> pixel-art-summary;
+    in property <int> pixel-bg-r: 0;
+    in property <int> pixel-bg-g: 0;
+    in property <int> pixel-bg-b: 0;
+    in-out property <bool> pixel-art-show-cpu: false;
+    in-out property <int> pixel-art-cpu-mode: 0;
+    in-out property <bool> pixel-art-show-gpu: false;
+    in-out property <int> pixel-art-gpu-mode: 0;
+    in-out property <int> pixel-art-widget-scale: 1;
+
+    // 导入图片/GIF 交互式框选弹窗状态
+    in property <bool> crop-open: false;
+    in property <string> crop-info;
+    in property <image> crop-stage;
+    in property <image> crop-preview;
+    in-out property <float> crop-scale-pct: 100;
+    in-out property <int> crop-grid-index: 1; // 0: 16x16, 1: 32x32, 2: 64x64
+    in-out property <int> crop-filter-index: 0; // 0: 平滑采样, 1: 锐利像素
+
+    in-out property <bool> overlay-enabled;
+    in-out property <int> overlay-mode;
+    in-out property <int> overlay-position;
+    in-out property <float> overlay-dim: 35;
+    in-out property <float> overlay-scale: 100;
+    in-out property <int> overlay-color-index;
+
+    in-out property <bool> carousel-enabled;
+    in-out property <int> carousel-interval-index: 2;
+    in-out property <bool> carousel-include-system: true;
+    in-out property <bool> carousel-include-pixel: false;
+    in-out property <bool> carousel-include-clock: true;
+    in-out property <bool> carousel-include-gallery: true;
+
+    in property <[GalleryTile]> tiles;
+    in property <string> selected-id;
+    in property <string> selected-name;
+    in property <string> gallery-summary;
+    in property <string> import-status;
+    in property <[SlotTile]> slots;
+
+    property <bool> dragging;
+    property <GalleryTile> drag-tile;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <int> hovered-slot: -1;
+
+    callback settings-changed();
+    callback apply-changes();
+    callback select-preset(int);
+    callback select-play-mode(int);
+    callback toggle-offline();
+    callback toggle-display-in-sleep();
+    callback toggle-autostart();
+    callback reconnect();
+    callback elevate-for-cpu-temp();
+    callback add-items();
+    callback import-official();
+    callback select-item(string);
+    callback delete-item(string);
+    callback drop-item(string, int);
+    callback clear-slot(int);
+
+    // 自定义像素导入/导出/背景/拖动回调
+    callback pixel-set-grid(int);
+    callback pixel-import-gif();
+    callback pixel-export-gallery();
+    callback pixel-set-bg(int, int, int);
+    callback pixel-reset-widgets();
+    callback preview-pointer-down(float, float);
+    callback preview-pointer-move(float, float);
+    callback preview-pointer-up();
+
+    // 导入框选弹窗回调
+    callback crop-pointer-down(float, float);
+    callback crop-pointer-move(float, float);
+    callback crop-pointer-up();
+    callback crop-wheel(float, float, int);
+    callback crop-scale-changed();
+    callback crop-option-changed();
+    callback crop-reset();
+    callback crop-cancel();
+    callback crop-confirm();
+
+    VerticalLayout {
+        // 简洁顶部品牌栏（无多余二级页面标签）
+        Rectangle {
+            height: 46px;
+            background: #16161a;
+            HorizontalLayout {
+                padding-left: Theme.margin;
+                padding-right: Theme.margin;
+                spacing: 10px;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        width: 24px;
+                        height: 24px;
+                        source: @image-url("icon.png");
+                        image-fit: contain;
+                    }
+                }
+                Text {
+                    text: "MasterCTRL Light";
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: #ffffff;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 19px;
+                        width: model-lbl.preferred-width + 12px;
+                        border-radius: 9.5px;
+                        background: Theme.accent-soft;
+                        border-width: 1px;
+                        border-color: Theme.accent;
+                        model-lbl := Text {
+                            text: "龙影二代 LCD";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #d8beff;
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.cpu-temp-needs-admin: VerticalLayout {
+                    alignment: center;
+                    SecondaryButton {
+                        text: "提权读取 CPU 温度";
+                        clicked => { root.elevate-for-cpu-temp(); }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                width: parent.width;
+                background: Theme.border;
+            }
+        }
+
+        // 单页双区主布局：左硬件预览栏 + 右统一主卡片
+        HorizontalLayout {
+            padding: Theme.margin;
+            spacing: Theme.gap;
+            vertical-stretch: 1;
+
+            // 左侧：冷头真圆预览 + 硬件参数 + 左下角【状态 / 重连 / 应用】
+            VerticalLayout {
+                width: 286px;
+                spacing: 12px;
+
+                Card {
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 224px;
+                                height: 224px;
+                                border-radius: 112px;
+                                background: #0d0d11;
+                                border-width: 2px;
+                                border-color: root.has-changes ? Theme.cyan : root.status-kind == 0 ? Theme.accent : Theme.border-strong;
+
+                                Rectangle {
+                                    x: 5px;
+                                    y: 5px;
+                                    width: 214px;
+                                    height: 214px;
+                                    border-radius: 107px;
+                                    background: #050507;
+                                    border-width: 1px;
+                                    border-color: #ffffff18;
+                                }
+                                Image {
+                                    x: 6px;
+                                    y: 6px;
+                                    width: 212px;
+                                    height: 212px;
+                                    source: root.preview;
+                                }
+                                if root.play-mode == 1 && root.pixel-style == 4 && (root.pixel-art-show-cpu || root.pixel-art-show-gpu): TouchArea {
+                                    x: 6px;
+                                    y: 6px;
+                                    width: 212px;
+                                    height: 212px;
+                                    mouse-cursor: grab;
+                                    pointer-event(event) => {
+                                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                            root.preview-pointer-down(self.mouse-x / self.width, self.mouse-y / self.height);
+                                        } else if event.kind == PointerEventKind.up {
+                                            root.preview-pointer-up();
+                                        }
+                                    }
+                                    moved => {
+                                        if self.pressed {
+                                            root.preview-pointer-move(self.mouse-x / self.width, self.mouse-y / self.height);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.play-mode == 1 && root.pixel-style == 4 && (root.pixel-art-show-cpu || root.pixel-art-show-gpu): Text {
+                            text: "拖动预览图中的 CPU / GPU 模块调整位置";
+                            font-size: 10px;
+                            color: Theme.cyan;
+                            horizontal-alignment: center;
+                        }
+                        if root.notice != "": Text {
+                            text: root.notice;
+                            font-size: 11px;
+                            color: #d6b6ff;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            padding: Theme.pad;
+                            padding-top: 9px;
+                            padding-bottom: 9px;
+                            spacing: 10px;
+                            Text { text: "亮度"; width: 32px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                            DarkSlider {
+                                value <=> root.brightness;
+                                released => { root.settings-changed(); }
+                            }
+                            Text {
+                                text: Math.round(root.brightness) + "%";
+                                width: 34px;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout { padding-left: Theme.pad; padding-right: Theme.pad; Separator { } }
+                        HorizontalLayout {
+                            padding: Theme.pad;
+                            padding-top: 9px;
+                            padding-bottom: 9px;
+                            spacing: 10px;
+                            RotateButton {
+                                clockwise: false;
+                                clicked => {
+                                    root.rotation-index = Math.mod(root.rotation-index + 11, 12);
+                                    root.settings-changed();
+                                }
+                            }
+                            Text {
+                                text: "方向 " + (root.rotation-index * 30) + "°";
+                                horizontal-stretch: 1;
+                                font-size: 12px;
+                                color: Theme.text;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            RotateButton {
+                                clockwise: true;
+                                clicked => {
+                                    root.rotation-index = Math.mod(root.rotation-index + 1, 12);
+                                    root.settings-changed();
+                                }
+                            }
+                        }
+                        HorizontalLayout { padding-left: Theme.pad; padding-right: Theme.pad; Separator { } }
+                        HorizontalLayout {
+                            padding: Theme.pad;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Text { text: "离线模式"; font-size: 12px; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            DarkToggle { checked: root.offline; toggled => { root.toggle-offline(); } }
+                        }
+                        HorizontalLayout { padding-left: Theme.pad; padding-right: Theme.pad; Separator { } }
+                        HorizontalLayout {
+                            padding: Theme.pad;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Text { text: "休眠显示"; font-size: 12px; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            DarkToggle { checked: root.display-in-sleep; toggled => { root.toggle-display-in-sleep(); } }
+                        }
+                        HorizontalLayout { padding-left: Theme.pad; padding-right: Theme.pad; Separator { } }
+                        HorizontalLayout {
+                            padding: Theme.pad;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Text { text: "开机自启"; font-size: 12px; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            DarkToggle { checked: root.autostart; toggled => { root.toggle-autostart(); } }
+                        }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                // 左下角操作区：连接状态 + 重连 + 应用
+                Card {
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        StatusBadge {
+                            kind: root.status-kind;
+                            text: root.offline && root.status-kind == 0 ? "离线" : root.status;
+                        }
+                        SubtleButton {
+                            text: "重连";
+                            clicked => { root.reconnect(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        PrimaryButton {
+                            text: root.has-changes ? "应用 ●" : "应用";
+                            highlight: root.has-changes;
+                            clicked => { root.apply-changes(); }
+                        }
+                    }
+                }
+            }
+
+            // 右侧：统一单卡（顶部选播放形式 -> 下方直接切换对应编辑/图库与离线区）
+            Card {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    // 顶部统一播放形式选择条（5 等分对齐）
+                    Segmented {
+                        item-height: 32px;
+                        font-size: 13px;
+                        items: ["监控表盘", "像素表盘", "数字时钟", "图库媒体", "定时轮播"];
+                        current: root.play-mode;
+                        activated(i) => { root.select-play-mode(i); }
+                    }
+
+                    Separator { }
+
+                    // === 模式 0: 监控表盘 ===
+                    if root.play-mode == 0: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: start;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                PresetButton { title: "科技光谱"; badge-color: #00efe4; selected: root.layout-style == 0; clicked => { root.select-preset(0); } }
+                                PresetButton { title: "幻紫水晶"; badge-color: #9747ff; selected: root.layout-style == 1; clicked => { root.select-preset(1); } }
+                                PresetButton { title: "六边形光谱"; badge-color: #ca4ae8; selected: root.layout-style == 2; clicked => { root.select-preset(2); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                PresetButton { title: "点阵霓虹"; badge-color: #ff008b; selected: root.layout-style == 3; clicked => { root.select-preset(3); } }
+                                PresetButton { title: "酷冷双环"; badge-color: #00a3ff; selected: root.layout-style == 4; clicked => { root.select-preset(4); } }
+                                PresetButton { title: "液态填充"; badge-color: #00c696; selected: root.layout-style == 5; clicked => { root.select-preset(5); } }
+                            }
+                        }
+
+                        Separator { }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "主槽位"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                            Segmented {
+                                horizontal-stretch: 1;
+                                item-height: 28px;
+                                font-size: 12px;
+                                items: ["CPU温", "CPU载", "GPU温", "GPU载", "内存"];
+                                current: root.slot1-metric;
+                                activated(i) => { root.slot1-metric = i; root.settings-changed(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "副槽位"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                            Segmented {
+                                horizontal-stretch: 1;
+                                item-height: 28px;
+                                font-size: 12px;
+                                items: ["CPU温", "CPU载", "GPU温", "GPU载", "内存"];
+                                current: root.slot2-metric;
+                                enabled: root.layout-style == 0 || root.layout-style == 4;
+                                activated(i) => { root.slot2-metric = i; root.settings-changed(); }
+                            }
+                        }
+
+                        Separator { }
+
+                        VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                SwatchButton { label: "酷冷幻紫"; dot-color: #9747ff; selected: root.theme-index == 0; clicked => { root.theme-index = 0; root.settings-changed(); } }
+                                SwatchButton { label: "赛博青粉"; dot-color: #00efe4; selected: root.theme-index == 1; clicked => { root.theme-index = 1; root.settings-changed(); } }
+                                SwatchButton { label: "极客冰蓝"; dot-color: #2998ff; selected: root.theme-index == 2; clicked => { root.theme-index = 2; root.settings-changed(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                SwatchButton { label: "烈焰熔岩"; dot-color: #ff8000; selected: root.theme-index == 3; clicked => { root.theme-index = 3; root.settings-changed(); } }
+                                SwatchButton { label: "翡翠霓虹"; dot-color: #00c696; selected: root.theme-index == 4; clicked => { root.theme-index = 4; root.settings-changed(); } }
+                                SwatchButton { label: "极简纯白"; dot-color: #e5e5ea; selected: root.theme-index == 5; clicked => { root.theme-index = 5; root.settings-changed(); } }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "高温告警"; width: 54px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                            DarkSlider {
+                                minimum: 60;
+                                maximum: 95;
+                                fill-color: Theme.danger;
+                                value <=> root.warn-temp;
+                                released => { root.settings-changed(); }
+                            }
+                            Text {
+                                text: Math.round(root.warn-temp) + "°C";
+                                width: 38px;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: #ff7a7a;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Separator { }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ChipToggle { text: "CPU温度"; checked: root.show-cpu-temp; toggled => { root.show-cpu-temp = !root.show-cpu-temp; root.settings-changed(); } }
+                            ChipToggle { text: "CPU负载"; checked: root.show-cpu; toggled => { root.show-cpu = !root.show-cpu; root.settings-changed(); } }
+                            ChipToggle { text: "GPU温度"; checked: root.show-gpu-temp; toggled => { root.show-gpu-temp = !root.show-gpu-temp; root.settings-changed(); } }
+                            ChipToggle { text: "GPU占用"; checked: root.show-gpu-load; toggled => { root.show-gpu-load = !root.show-gpu-load; root.settings-changed(); } }
+                            ChipToggle { text: "内存"; checked: root.show-mem; toggled => { root.show-mem = !root.show-mem; root.settings-changed(); } }
+                            ChipToggle { text: "时钟"; checked: root.show-clock; toggled => { root.show-clock = !root.show-clock; root.settings-changed(); } }
+                        }
+
+                        Rectangle {
+                            height: 34px;
+                            border-radius: 7px;
+                            background: #141418;
+                            border-width: 1px;
+                            border-color: custom-input.has-focus ? Theme.accent : Theme.border-strong;
+                            if root.custom-text == "": Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "自定义文字";
+                                font-size: 12px;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                            custom-input := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.custom-text;
+                                font-size: 12px;
+                                color: Theme.text;
+                                selection-background-color: Theme.accent;
+                                vertical-alignment: center;
+                                single-line: true;
+                                edited => { root.settings-changed(); }
+                            }
+                        }
+                    }
+
+                    // === 模式 1: 像素表盘（龙影像素点阵 + Nothing OS 风格 + 自定义像素画板）===
+                    if root.play-mode == 1: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: start;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PresetButton { height: 36px; title: "Nothing时钟"; badge-color: #d71921; selected: root.pixel-style == 0; clicked => { root.pixel-style = 0; root.settings-changed(); } }
+                            PresetButton { height: 36px; title: "双数点阵"; badge-color: #00efe4; selected: root.pixel-style == 1; clicked => { root.pixel-style = 1; root.settings-changed(); } }
+                            PresetButton { height: 36px; title: "龙影像素"; badge-color: #9747ff; selected: root.pixel-style == 2; clicked => { root.pixel-style = 2; root.settings-changed(); } }
+                            PresetButton { height: 36px; title: "极客矩阵"; badge-color: #39ff14; selected: root.pixel-style == 3; clicked => { root.pixel-style = 3; root.settings-changed(); } }
+                            PresetButton { height: 36px; title: "自定义像素"; badge-color: #ffba2a; selected: root.pixel-style == 4; clicked => { root.pixel-style = 4; root.settings-changed(); } }
+                        }
+
+                        Separator { }
+
+                        // --- 子模式 A: 内置 4 套像素表盘 ---
+                        if root.pixel-style != 4: VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: start;
+                            spacing: 11px;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "颗粒"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 28px;
+                                    font-size: 12px;
+                                    items: ["圆点 LED", "方形像素", "六边形"];
+                                    current: root.pixel-dot-shape;
+                                    activated(i) => { root.pixel-dot-shape = i; root.settings-changed(); }
+                                }
+                                Text { text: "底纹"; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    DarkToggle { checked: root.pixel-show-grid; toggled => { root.pixel-show-grid = !root.pixel-show-grid; root.settings-changed(); } }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "图标"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 28px;
+                                    font-size: 12px;
+                                    items: ["酷冷六边", "酷冷熊", "Nothing", "芯片", "无"];
+                                    current: root.pixel-icon;
+                                    activated(i) => { root.pixel-icon = i; root.settings-changed(); }
+                                }
+                            }
+
+                            Separator { }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "主槽位"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 28px;
+                                    font-size: 12px;
+                                    items: ["CPU温", "CPU载", "GPU温", "GPU载", "内存"];
+                                    current: root.slot1-metric;
+                                    activated(i) => { root.slot1-metric = i; root.settings-changed(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "副槽位"; width: 46px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 28px;
+                                    font-size: 12px;
+                                    items: ["CPU温", "CPU载", "GPU温", "GPU载", "内存"];
+                                    current: root.slot2-metric;
+                                    activated(i) => { root.slot2-metric = i; root.settings-changed(); }
+                                }
+                            }
+
+                            Separator { }
+
+                            VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    SwatchButton { label: "Nothing红白"; dot-color: #d71921; selected: root.pixel-color-index == 0; clicked => { root.pixel-color-index = 0; root.settings-changed(); } }
+                                    SwatchButton { label: "酷冷幻紫"; dot-color: #9747ff; selected: root.pixel-color-index == 1; clicked => { root.pixel-color-index = 1; root.settings-changed(); } }
+                                    SwatchButton { label: "矩阵霓虹绿"; dot-color: #40ff68; selected: root.pixel-color-index == 2; clicked => { root.pixel-color-index = 2; root.settings-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    SwatchButton { label: "复古琥珀"; dot-color: #ffba2a; selected: root.pixel-color-index == 3; clicked => { root.pixel-color-index = 3; root.settings-changed(); } }
+                                    SwatchButton { label: "冰川青蓝"; dot-color: #00efe4; selected: root.pixel-color-index == 4; clicked => { root.pixel-color-index = 4; root.settings-changed(); } }
+                                    SwatchButton { label: "极简纯白"; dot-color: #ffffff; selected: root.pixel-color-index == 5; clicked => { root.pixel-color-index = 5; root.settings-changed(); } }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "高温告警"; width: 54px; font-size: 12px; color: Theme.secondary; vertical-alignment: center; }
+                                DarkSlider {
+                                    minimum: 60;
+                                    maximum: 95;
+                                    fill-color: Theme.danger;
+                                    value <=> root.warn-temp;
+                                    released => { root.settings-changed(); }
+                                }
+                                Text {
+                                    text: Math.round(root.warn-temp) + "°C";
+                                    width: 38px;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: #ff7a7a;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 7px;
+                                background: #141418;
+                                border-width: 1px;
+                                border-color: pixel-input.has-focus ? Theme.accent : Theme.border-strong;
+                                if root.custom-text == "": Text {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: "自定义文字（支持英文点阵 / 中文）";
+                                    font-size: 12px;
+                                    color: Theme.muted;
+                                    vertical-alignment: center;
+                                }
+                                pixel-input := TextInput {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text <=> root.custom-text;
+                                    font-size: 12px;
+                                    color: Theme.text;
+                                    selection-background-color: Theme.accent;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+
+                        // --- 子模式 B: 自定义像素（导入 GIF/图片 + 导出预设 + 可拖动监控模块 + 背景调色盘） ---
+                        if root.pixel-style == 4: VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: start;
+                            spacing: 9px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ToolActionButton {
+                                    height: 34px;
+                                    text: "导入 GIF / 图片";
+                                    accent: true;
+                                    clicked => { root.pixel-import-gif(); }
+                                }
+                                ToolActionButton {
+                                    height: 34px;
+                                    text: "导出为预设";
+                                    clicked => { root.pixel-export-gallery(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "点阵"; width: 32px; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    width: 176px;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["16×16", "32×32", "64×64"];
+                                    current: root.pixel-grid-index;
+                                    activated(i) => { root.pixel-set-grid(i); }
+                                }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["圆点", "方块", "六边"];
+                                    current: root.pixel-dot-shape;
+                                    activated(i) => { root.pixel-dot-shape = i; root.settings-changed(); }
+                                }
+                                Text { text: "底纹"; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    DarkToggle { checked: root.pixel-show-grid; toggled => { root.pixel-show-grid = !root.pixel-show-grid; root.settings-changed(); } }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "色彩"; width: 32px; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["原彩RGB", "ROG单色", "Nothing双"];
+                                    current: root.pixel-art-color-mode;
+                                    activated(i) => { root.pixel-art-color-mode = i; root.settings-changed(); }
+                                }
+                                Segmented {
+                                    width: 164px;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["0.5x", "1x", "1.5x", "2x"];
+                                    current: root.pixel-art-speed;
+                                    activated(i) => { root.pixel-art-speed = i; root.settings-changed(); }
+                                }
+                            }
+
+                            Separator { }
+
+                            // 可拖动监控模块（在左侧圆形预览中按住拖动即可自由摆位）
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ChipToggle {
+                                    width: 92px;
+                                    horizontal-stretch: 0;
+                                    preferred-width: 92px;
+                                    height: 28px;
+                                    text: "CPU 模块";
+                                    checked: root.pixel-art-show-cpu;
+                                    toggled => { root.pixel-art-show-cpu = !root.pixel-art-show-cpu; root.settings-changed(); }
+                                }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["CPU温度", "CPU负载"];
+                                    current: root.pixel-art-cpu-mode;
+                                    enabled: root.pixel-art-show-cpu;
+                                    activated(i) => { root.pixel-art-cpu-mode = i; root.settings-changed(); }
+                                }
+                                ToolActionButton {
+                                    width: 82px;
+                                    horizontal-stretch: 0;
+                                    preferred-width: 82px;
+                                    text: "重置位置";
+                                    enabled: root.pixel-art-show-cpu || root.pixel-art-show-gpu;
+                                    clicked => { root.pixel-reset-widgets(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ChipToggle {
+                                    width: 92px;
+                                    horizontal-stretch: 0;
+                                    preferred-width: 92px;
+                                    height: 28px;
+                                    text: "GPU 模块";
+                                    checked: root.pixel-art-show-gpu;
+                                    toggled => { root.pixel-art-show-gpu = !root.pixel-art-show-gpu; root.settings-changed(); }
+                                }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["GPU温度", "GPU占用"];
+                                    current: root.pixel-art-gpu-mode;
+                                    enabled: root.pixel-art-show-gpu;
+                                    activated(i) => { root.pixel-art-gpu-mode = i; root.settings-changed(); }
+                                }
+                                ChipToggle {
+                                    width: 82px;
+                                    horizontal-stretch: 0;
+                                    preferred-width: 82px;
+                                    height: 28px;
+                                    text: "时钟";
+                                    checked: root.pixel-art-hud == 1;
+                                    toggled => { root.pixel-art-hud = root.pixel-art-hud == 1 ? 0 : 1; root.settings-changed(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "尺寸"; width: 32px; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 26px;
+                                    font-size: 11px;
+                                    items: ["小", "中", "大"];
+                                    current: root.pixel-art-widget-scale;
+                                    enabled: root.pixel-art-show-cpu || root.pixel-art-show-gpu;
+                                    activated(i) => { root.pixel-art-widget-scale = i; root.settings-changed(); }
+                                }
+                            }
+
+                            Separator { }
+
+                            // 紧凑单行背景颜色调色盘（无冗余 RGB 滑条）
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Text { text: "背景"; width: 32px; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                BgCell { swatch: #000000; selected: root.pixel-bg-r == 0 && root.pixel-bg-g == 0 && root.pixel-bg-b == 0; clicked => { root.pixel-set-bg(0, 0, 0); } }
+                                BgCell { swatch: #141418; selected: root.pixel-bg-r == 20 && root.pixel-bg-g == 20 && root.pixel-bg-b == 24; clicked => { root.pixel-set-bg(20, 20, 24); } }
+                                BgCell { swatch: #240608; selected: root.pixel-bg-r == 36 && root.pixel-bg-g == 6 && root.pixel-bg-b == 8; clicked => { root.pixel-set-bg(36, 6, 8); } }
+                                BgCell { swatch: #180b2b; selected: root.pixel-bg-r == 24 && root.pixel-bg-g == 11 && root.pixel-bg-b == 43; clicked => { root.pixel-set-bg(24, 11, 43); } }
+                                BgCell { swatch: #071628; selected: root.pixel-bg-r == 7 && root.pixel-bg-g == 22 && root.pixel-bg-b == 40; clicked => { root.pixel-set-bg(7, 22, 40); } }
+                                BgCell { swatch: #071e13; selected: root.pixel-bg-r == 7 && root.pixel-bg-g == 30 && root.pixel-bg-b == 19; clicked => { root.pixel-set-bg(7, 30, 19); } }
+                                BgCell { swatch: #221406; selected: root.pixel-bg-r == 34 && root.pixel-bg-g == 20 && root.pixel-bg-b == 6; clicked => { root.pixel-set-bg(34, 20, 6); } }
+                                BgCell { swatch: #1e293b; selected: root.pixel-bg-r == 30 && root.pixel-bg-g == 41 && root.pixel-bg-b == 59; clicked => { root.pixel-set-bg(30, 41, 59); } }
+                                BgCell { swatch: #e6e7ec; selected: root.pixel-bg-r == 230 && root.pixel-bg-g == 231 && root.pixel-bg-b == 236; clicked => { root.pixel-set-bg(230, 231, 236); } }
+                                BgCell { swatch: #ffffff; selected: root.pixel-bg-r == 255 && root.pixel-bg-g == 255 && root.pixel-bg-b == 255; clicked => { root.pixel-set-bg(255, 255, 255); } }
+                            }
+
+                            Separator { }
+
+                            // 6 套点阵主题色（用于单色/双色模式与模块点缀色）
+                            VerticalLayout {
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    SwatchButton { label: "Nothing红白"; dot-color: #d71921; selected: root.pixel-color-index == 0; clicked => { root.pixel-color-index = 0; root.settings-changed(); } }
+                                    SwatchButton { label: "酷冷幻紫"; dot-color: #9747ff; selected: root.pixel-color-index == 1; clicked => { root.pixel-color-index = 1; root.settings-changed(); } }
+                                    SwatchButton { label: "矩阵霓虹绿"; dot-color: #40ff68; selected: root.pixel-color-index == 2; clicked => { root.pixel-color-index = 2; root.settings-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    SwatchButton { label: "复古琥珀"; dot-color: #ffba2a; selected: root.pixel-color-index == 3; clicked => { root.pixel-color-index = 3; root.settings-changed(); } }
+                                    SwatchButton { label: "冰川青蓝"; dot-color: #00efe4; selected: root.pixel-color-index == 4; clicked => { root.pixel-color-index = 4; root.settings-changed(); } }
+                                    SwatchButton { label: "极简纯白"; dot-color: #ffffff; selected: root.pixel-color-index == 5; clicked => { root.pixel-color-index = 5; root.settings-changed(); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // === 模式 2: 数字时钟 ===
+                    if root.play-mode == 2: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: start;
+                        spacing: 14px;
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text { text: "配色"; font-size: 12px; color: Theme.secondary; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                SwatchButton { label: "酷冷幻紫"; dot-color: #9747ff; selected: root.theme-index == 0; clicked => { root.theme-index = 0; root.settings-changed(); } }
+                                SwatchButton { label: "赛博青粉"; dot-color: #00efe4; selected: root.theme-index == 1; clicked => { root.theme-index = 1; root.settings-changed(); } }
+                                SwatchButton { label: "极客冰蓝"; dot-color: #2998ff; selected: root.theme-index == 2; clicked => { root.theme-index = 2; root.settings-changed(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                SwatchButton { label: "烈焰熔岩"; dot-color: #ff8000; selected: root.theme-index == 3; clicked => { root.theme-index = 3; root.settings-changed(); } }
+                                SwatchButton { label: "翡翠霓虹"; dot-color: #00c696; selected: root.theme-index == 4; clicked => { root.theme-index = 4; root.settings-changed(); } }
+                                SwatchButton { label: "极简纯白"; dot-color: #e5e5ea; selected: root.theme-index == 5; clicked => { root.theme-index = 5; root.settings-changed(); } }
+                            }
+                        }
+                        Separator { }
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text { text: "顶部文字"; font-size: 12px; color: Theme.secondary; }
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 7px;
+                                background: #141418;
+                                border-width: 1px;
+                                border-color: clock-input.has-focus ? Theme.accent : Theme.border-strong;
+                                if root.custom-text == "": Text {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: "自定义文字";
+                                    font-size: 12px;
+                                    color: Theme.muted;
+                                    vertical-alignment: center;
+                                }
+                                clock-input := TextInput {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text <=> root.custom-text;
+                                    font-size: 12px;
+                                    color: Theme.text;
+                                    selection-background-color: Theme.accent;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    edited => { root.settings-changed(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // === 模式 3: 图库媒体（直接集成图库 + 离线 5 槽 + 数据叠加编辑） ===
+                    if root.play-mode == 3: VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        // 图库工具条
+                        HorizontalLayout {
+                            height: 28px;
+                            spacing: 8px;
+                            Text {
+                                text: root.import-status != "" ? root.import-status : root.gallery-summary;
+                                font-size: 12px;
+                                color: root.import-status != "" ? Theme.cyan : Theme.secondary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                min-width: 0;
+                                horizontal-stretch: 1;
+                            }
+                            SecondaryButton {
+                                text: "导入官方素材";
+                                clicked => { root.import-official(); }
+                            }
+                            PrimaryButton {
+                                text: "+ 添加素材";
+                                clicked => { root.add-items(); }
+                            }
+                        }
+
+                        // 图库网格区
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 9px;
+                            background: #141418;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 8px;
+                                if root.tiles.length > 0: ScrollView {
+                                    property <length> tile-w: 92px;
+                                    property <length> tile-h: self.tile-w + 22px;
+                                    property <length> gap: 10px;
+                                    property <int> columns: Math.max(1, Math.floor((self.visible-width - 8px + self.gap) / (self.tile-w + self.gap)));
+                                    vertical-stretch: 1;
+                                    content-height: Math.ceil(root.tiles.length / self.columns) * (self.tile-h + self.gap) + 8px;
+                                    for tile[i] in root.tiles: Tile {
+                                        x: 4px + Math.mod(i, parent.columns) * (parent.tile-w + parent.gap);
+                                        y: 4px + Math.floor(i / parent.columns) * (parent.tile-h + parent.gap);
+                                        width: parent.tile-w;
+                                        height: parent.tile-h;
+                                        tile: tile;
+                                        draggable: root.offline;
+                                        selected: tile.id == root.selected-id;
+                                        clicked => { root.select-item(tile.id); }
+                                        delete => { root.delete-item(tile.id); }
+                                        drag-start => {
+                                            root.drag-tile = tile;
+                                            root.dragging = true;
+                                        }
+                                        drag-move(x, y) => {
+                                            root.drag-x = x;
+                                            root.drag-y = y;
+                                        }
+                                        drag-end => {
+                                            if root.hovered-slot >= 0 {
+                                                root.drop-item(tile.id, root.hovered-slot);
+                                            }
+                                            root.dragging = false;
+                                            root.hovered-slot = -1;
+                                        }
+                                    }
+                                }
+                                if root.tiles.length == 0: Text {
+                                    vertical-stretch: 1;
+                                    text: "暂无素材";
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    color: Theme.muted;
+                                }
+                            }
+                        }
+
+                        // 离线模式时：直接展示 5 个内置存储槽（拖拽图库素材写入）
+                        if root.offline: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "离线槽位（拖拽上方素材写入）";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.secondary;
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: center;
+                                for slot[i] in root.slots: Slot {
+                                    width: 92px;
+                                    height: 92px;
+                                    slot: slot;
+                                    index: i;
+                                    drop-target: root.dragging
+                                        && root.drag-x >= self.absolute-position.x && root.drag-x < self.absolute-position.x + self.width
+                                        && root.drag-y >= self.absolute-position.y && root.drag-y < self.absolute-position.y + self.height;
+                                    hover(on) => {
+                                        if on {
+                                            root.hovered-slot = i;
+                                        } else if root.hovered-slot == i {
+                                            root.hovered-slot = -1;
+                                        }
+                                    }
+                                    clear => { root.clear-slot(i); }
+                                }
+                            }
+                        }
+
+                        // 在线模式时：紧凑的数据叠加层编辑区
+                        if !root.offline: VerticalLayout {
+                            spacing: 8px;
+                            Separator { }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "数据叠加"; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    DarkToggle { checked: root.overlay-enabled; toggled => { root.overlay-enabled = !root.overlay-enabled; root.settings-changed(); } }
+                                }
+                                Segmented {
+                                    horizontal-stretch: 1;
+                                    item-height: 24px;
+                                    font-size: 11px;
+                                    items: ["监控+时钟", "仅监控", "仅时钟", "仅文字"];
+                                    current: root.overlay-mode;
+                                    enabled: root.overlay-enabled;
+                                    activated(i) => { root.overlay-mode = i; root.settings-changed(); }
+                                }
+                            }
+                            if root.overlay-enabled: VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Segmented {
+                                        width: 196px;
+                                        item-height: 24px;
+                                        font-size: 11px;
+                                        items: ["居中", "顶部", "底部"];
+                                        current: root.overlay-position;
+                                        activated(i) => { root.overlay-position = i; root.settings-changed(); }
+                                    }
+                                    Text { text: "压暗"; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                    DarkSlider { horizontal-stretch: 1; minimum: 0; maximum: 80; value <=> root.overlay-dim; released => { root.settings-changed(); } }
+                                    Text { text: "字号"; font-size: 11px; color: Theme.secondary; vertical-alignment: center; }
+                                    DarkSlider { horizontal-stretch: 1; minimum: 70; maximum: 140; value <=> root.overlay-scale; released => { root.settings-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    SwatchButton { label: "纯白"; dot-color: #ffffff; selected: root.overlay-color-index == 0; clicked => { root.overlay-color-index = 0; root.settings-changed(); } }
+                                    SwatchButton { label: "幻紫"; dot-color: #9747ff; selected: root.overlay-color-index == 1; clicked => { root.overlay-color-index = 1; root.settings-changed(); } }
+                                    SwatchButton { label: "霓虹青"; dot-color: #00efe4; selected: root.overlay-color-index == 2; clicked => { root.overlay-color-index = 2; root.settings-changed(); } }
+                                    SwatchButton { label: "金黄"; dot-color: #ffd63a; selected: root.overlay-color-index == 3; clicked => { root.overlay-color-index = 3; root.settings-changed(); } }
+                                    SwatchButton { label: "品红"; dot-color: #ff008b; selected: root.overlay-color-index == 4; clicked => { root.overlay-color-index = 4; root.settings-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    ChipToggle { text: "CPU温"; checked: root.show-cpu-temp; toggled => { root.show-cpu-temp = !root.show-cpu-temp; root.settings-changed(); } }
+                                    ChipToggle { text: "CPU载"; checked: root.show-cpu; toggled => { root.show-cpu = !root.show-cpu; root.settings-changed(); } }
+                                    ChipToggle { text: "GPU温"; checked: root.show-gpu-temp; toggled => { root.show-gpu-temp = !root.show-gpu-temp; root.settings-changed(); } }
+                                    ChipToggle { text: "GPU载"; checked: root.show-gpu-load; toggled => { root.show-gpu-load = !root.show-gpu-load; root.settings-changed(); } }
+                                    ChipToggle { text: "内存"; checked: root.show-mem; toggled => { root.show-mem = !root.show-mem; root.settings-changed(); } }
+                                }
+                                Rectangle {
+                                    height: 32px;
+                                    border-radius: 7px;
+                                    background: #141418;
+                                    border-width: 1px;
+                                    border-color: overlay-input.has-focus ? Theme.accent : Theme.border-strong;
+                                    if root.custom-text == "": Text {
+                                        x: 10px;
+                                        width: parent.width - 20px;
+                                        height: parent.height;
+                                        text: "自定义文字";
+                                        font-size: 12px;
+                                        color: Theme.muted;
+                                        vertical-alignment: center;
+                                    }
+                                    overlay-input := TextInput {
+                                        x: 10px;
+                                        width: parent.width - 20px;
+                                        height: parent.height;
+                                        text <=> root.custom-text;
+                                        font-size: 12px;
+                                        color: Theme.text;
+                                        selection-background-color: Theme.accent;
+                                        vertical-alignment: center;
+                                        single-line: true;
+                                        edited => { root.settings-changed(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // === 模式 4: 定时轮播 ===
+                    if root.play-mode == 4: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: start;
+                        spacing: 14px;
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text { text: "切换间隔"; font-size: 12px; color: Theme.secondary; }
+                            Segmented {
+                                items: ["5秒", "10秒", "15秒", "30秒", "60秒"];
+                                current: root.carousel-interval-index;
+                                activated(i) => { root.carousel-interval-index = i; root.settings-changed(); }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 8px;
+                            Text { text: "轮播画面"; font-size: 12px; color: Theme.secondary; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ChipToggle { text: "监控表盘"; checked: root.carousel-include-system; toggled => { root.carousel-include-system = !root.carousel-include-system; root.settings-changed(); } }
+                                ChipToggle { text: "像素表盘"; checked: root.carousel-include-pixel; toggled => { root.carousel-include-pixel = !root.carousel-include-pixel; root.settings-changed(); } }
+                                ChipToggle { text: "数字时钟"; checked: root.carousel-include-clock; toggled => { root.carousel-include-clock = !root.carousel-include-clock; root.settings-changed(); } }
+                                ChipToggle { text: "图库素材"; checked: root.carousel-include-gallery; toggled => { root.carousel-include-gallery = !root.carousel-include-gallery; root.settings-changed(); } }
+                            }
+                        }
+                        Separator { }
+                        HorizontalLayout {
+                            Text { text: "图库素材叠加监控数据"; font-size: 12px; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            DarkToggle { checked: root.overlay-enabled; toggled => { root.overlay-enabled = !root.overlay-enabled; root.settings-changed(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.dragging: Rectangle {
+        x: root.drag-x - 40px;
+        y: root.drag-y - 40px;
+        width: 80px;
+        height: 80px;
+        opacity: 0.85;
+        border-radius: 10px;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.drag-tile.thumb;
+            image-fit: cover;
+        }
+    }
+
+    // 导入图片 / GIF 框选弹窗（居中遮罩层）
+    if root.crop-open: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000c4;
+        TouchArea { }
+
+        Card {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 656px;
+            height: 472px;
+            border-color: Theme.border-strong;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "框选导入范围";
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: #ffffff;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.crop-info;
+                        font-size: 11px;
+                        color: Theme.secondary;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                Separator { }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 14px;
+
+                    // 左侧：360x360 可拖拽框选原图画布
+                    Rectangle {
+                        width: 364px;
+                        height: 364px;
+                        border-radius: 10px;
+                        background: #0a0a0d;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        Image {
+                            x: 2px;
+                            y: 2px;
+                            width: 360px;
+                            height: 360px;
+                            source: root.crop-stage;
+                            image-fit: fill;
+                        }
+                        crop-touch := TouchArea {
+                            x: 2px;
+                            y: 2px;
+                            width: 360px;
+                            height: 360px;
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                    root.crop-pointer-down(self.mouse-x / self.width, self.mouse-y / self.height);
+                                } else if event.kind == PointerEventKind.up {
+                                    root.crop-pointer-up();
+                                }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    root.crop-pointer-move(self.mouse-x / self.width, self.mouse-y / self.height);
+                                }
+                            }
+                            scroll-event(event) => {
+                                if event.delta-y != 0px {
+                                    root.crop-wheel(self.mouse-x / self.width, self.mouse-y / self.height, event.delta-y > 0px ? 1 : -1);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                    }
+
+                    // 右侧：实时圆形点阵效果预览 + 框选参数
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        alignment: start;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 162px;
+                                height: 162px;
+                                border-radius: 81px;
+                                background: #050508;
+                                border-width: 2px;
+                                border-color: Theme.accent;
+                                Image {
+                                    x: 3px;
+                                    y: 3px;
+                                    width: 156px;
+                                    height: 156px;
+                                    source: root.crop-preview;
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                Text { text: "选区大小"; font-size: 11px; color: Theme.secondary; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: Math.round(root.crop-scale-pct) + "%"; font-size: 11px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                            }
+                            DarkSlider {
+                                minimum: 15;
+                                maximum: 220;
+                                value <=> root.crop-scale-pct;
+                                released => { root.crop-scale-changed(); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            Text { text: "目标点阵"; font-size: 11px; color: Theme.secondary; }
+                            Segmented {
+                                item-height: 26px;
+                                font-size: 11px;
+                                items: ["16×16", "32×32", "64×64"];
+                                current: root.crop-grid-index;
+                                activated(i) => { root.crop-grid-index = i; root.crop-option-changed(); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 5px;
+                            Text { text: "缩放采样"; font-size: 11px; color: Theme.secondary; }
+                            Segmented {
+                                item-height: 26px;
+                                font-size: 11px;
+                                items: ["平滑采样", "锐利像素"];
+                                current: root.crop-filter-index;
+                                activated(i) => { root.crop-filter-index = i; root.crop-option-changed(); }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ToolActionButton { text: "居中重置"; clicked => { root.crop-reset(); } }
+                            ToolActionButton { text: "取消"; clicked => { root.crop-cancel(); } }
+                            ToolActionButton { text: "确认导入"; accent: true; clicked => { root.crop-confirm(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
